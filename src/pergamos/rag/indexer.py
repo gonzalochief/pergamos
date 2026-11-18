@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
 from .extractors import extract_text_from_epub, extract_text_from_pdf, split_text
+
+
+def make_source_fingerprint(format_name: str, download_url: str, length: str | int | None = None) -> str:
+    payload = json.dumps(
+        {"format": format_name.lower(), "url": download_url, "length": str(length) if length is not None else None},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 class BookRAGIndex:
@@ -43,7 +54,7 @@ class BookRAGIndex:
             target.write_bytes(response.read())
         return target
 
-    def index_book(self, book_id: str, title: str, download_url: str, format_name: str) -> list[str]:
+    def index_book(self, book_id: str, title: str, download_url: str, format_name: str, source_fingerprint: str | None = None) -> list[str]:
         """Download a book, extract text, split it into chunks, and store embeddings."""
         normalized = format_name.lower()
         if normalized not in {"epub", "pdf"}:
@@ -62,12 +73,14 @@ class BookRAGIndex:
 
         chunks = split_text(text, chunk_size=700, overlap=80)
         ids = [f"{book_id}:{index}" for index in range(len(chunks))]
+        fingerprint = source_fingerprint or make_source_fingerprint(format_name, download_url)
         metadatas = [
             {
                 "book_id": str(book_id),
                 "title": title,
                 "format": format_name,
                 "chunk_index": index,
+                "source_fingerprint": fingerprint,
             }
             for index in range(len(chunks))
         ]
@@ -106,12 +119,15 @@ class BookRAGIndex:
                     "title": str(metadata.get("title") or "Unknown title"),
                     "formats": set(),
                     "chunk_count": 0,
+                    "source_fingerprint": None,
                 },
             )
             entry["chunk_count"] = int(entry["chunk_count"]) + 1
             format_name = metadata.get("format")
             if format_name:
                 entry["formats"].add(str(format_name))
+            if metadata.get("source_fingerprint"):
+                entry["source_fingerprint"] = str(metadata["source_fingerprint"])
 
         result = []
         for book_id, entry in books.items():
@@ -121,6 +137,7 @@ class BookRAGIndex:
                     "title": entry["title"],
                     "formats": sorted(entry["formats"]),
                     "chunk_count": int(entry["chunk_count"]),
+                    "source_fingerprint": entry["source_fingerprint"],
                 }
             )
         return sorted(result, key=lambda item: (str(item["title"]).lower(), str(item["book_id"])))
@@ -138,9 +155,9 @@ class BookRAGIndex:
             self.collection.delete(ids=list(existing_ids))
         return len(existing_ids)
 
-    def refresh_book(self, book_id: str, title: str, download_url: str, format_name: str) -> list[str]:
+    def refresh_book(self, book_id: str, title: str, download_url: str, format_name: str, source_fingerprint: str | None = None) -> list[str]:
         self.delete_book(book_id)
-        return self.index_book(book_id, title, download_url, format_name)
+        return self.index_book(book_id, title, download_url, format_name, source_fingerprint)
 
     def search(self, query: str, book_ids: list[str] | None = None, k: int = 5):
         if self.collection is None or self._embedder is None:

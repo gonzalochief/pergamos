@@ -55,6 +55,7 @@ def test_reindex_replaces_chunks_and_removes_stale_ids(monkeypatch):
     assert list(index.collection.records) == ["42:0"]
     assert index.collection.records["42:0"]["document"] == "updated"
     assert index.collection.records["42:0"]["metadata"]["title"] == "Updated Book"
+    assert index.collection.records["42:0"]["metadata"]["source_fingerprint"]
 
 
 def test_reindex_empty_text_removes_existing_book_chunks(monkeypatch):

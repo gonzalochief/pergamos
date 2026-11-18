@@ -145,7 +145,7 @@ For a complete automatic pass, use:
 sync_library(batch_size=100, force_refresh=False)
 ```
 
-The sync tool pages through the library, reports all pages and per-book outcomes, and removes index entries for book IDs that are no longer present in Calibre.
+The sync tool pages through the library, reports all pages and per-book outcomes, and removes index entries for book IDs that are no longer present in Calibre. It uses format, URL, and OPDS length metadata as a source fingerprint to refresh changed books while skipping unchanged sources.
 
 EPUB is preferred when it is available, otherwise PDF is used. Existing indexed books are skipped unless `force_refresh=True`. Unsupported formats and individual download/extraction failures are reported without stopping the rest of the batch.
 

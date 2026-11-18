@@ -9,7 +9,7 @@ from mcp.server.mcpserver import MCPServer
 
 from .calibre_client import CalibreClient, CalibreError
 from .config import ConfigurationError, Settings
-from .rag.indexer import BookRAGIndex
+from .rag.indexer import BookRAGIndex, make_source_fingerprint
 
 mcp = MCPServer("Pergamos Calibre")
 
@@ -77,11 +77,21 @@ def _preferred_format(formats: list[dict[str, str]]) -> dict[str, str] | None:
             elif "pdf" in lowered:
                 format_name = "pdf"
         if format_name in {"epub", "pdf"} and url:
-            supported.setdefault(format_name, {"format": format_name, "url": url})
-    return supported.get("epub") or supported.get("pdf")
+            length = item.get("length")
+            supported.setdefault(format_name, {
+                "format": format_name,
+                "url": url,
+                "length": str(length) if length is not None else None,
+            })
+    preferred = supported.get("epub") or supported.get("pdf")
+    if preferred:
+        preferred["source_fingerprint"] = make_source_fingerprint(
+            preferred["format"], preferred["url"], preferred.get("length")
+        )
+    return preferred
 
 
-def _process_library_books(index: BookRAGIndex, books: list, force_refresh: bool, indexed_ids: set[str]) -> tuple[dict[str, int], list[dict[str, object]]]:
+def _process_library_books(index: BookRAGIndex, books: list, force_refresh: bool, indexed_fingerprints: dict[str, str | None]) -> tuple[dict[str, int], list[dict[str, object]]]:
     counts = {"indexed": 0, "skipped": 0, "unsupported": 0, "failed": 0}
     results: list[dict[str, object]] = []
     for book in books:
@@ -95,18 +105,21 @@ def _process_library_books(index: BookRAGIndex, books: list, force_refresh: bool
             results.append({"book_id": book_id, "title": title, "status": "unsupported", "format": None})
             continue
 
-        if book_id in indexed_ids and not force_refresh:
+        source_changed = (
+            book_id in indexed_fingerprints
+            and indexed_fingerprints[book_id] != preferred["source_fingerprint"]
+        )
+        if book_id in indexed_fingerprints and not force_refresh and not source_changed:
             counts["skipped"] += 1
             results.append({"book_id": book_id, "title": title, "status": "skipped", "format": preferred["format"]})
             continue
-
         try:
-            if force_refresh:
-                chunks = index.refresh_book(book_id, title, preferred["url"], preferred["format"])
+            if force_refresh or source_changed:
+                chunks = index.refresh_book(book_id, title, preferred["url"], preferred["format"], preferred["source_fingerprint"])
             else:
-                chunks = index.index_book(book_id, title, preferred["url"], preferred["format"])
+                chunks = index.index_book(book_id, title, preferred["url"], preferred["format"], preferred["source_fingerprint"])
             counts["indexed"] += 1
-            indexed_ids.add(book_id)
+            indexed_fingerprints[book_id] = preferred["source_fingerprint"]
             results.append({"book_id": book_id, "title": title, "status": "indexed", "format": preferred["format"], "chunks": len(chunks)})
         except Exception as error:
             counts["failed"] += 1
@@ -123,12 +136,12 @@ def index_library(limit: int = 100, offset: int = 0, force_refresh: bool = False
     try:
         books = _client().list_all_books(limit=limit, offset=offset)
         index = _rag_index()
-        indexed_ids = {
-            str(item.get("book_id", "")).strip()
+        indexed_fingerprints = {
+            str(item.get("book_id", "")).strip(): item.get("source_fingerprint")
             for item in index.list_books()
             if str(item.get("book_id", "")).strip()
         }
-        counts, results = _process_library_books(index, books, force_refresh, indexed_ids)
+        counts, results = _process_library_books(index, books, force_refresh, indexed_fingerprints)
     except (ConfigurationError, CalibreError) as error:
         return json.dumps({"error": str(error)})
     except Exception as error:
@@ -156,8 +169,8 @@ def sync_library(batch_size: int = 100, force_refresh: bool = False) -> str:
         client = _client()
         index = _rag_index()
         indexed_entries = index.list_books()
-        indexed_ids = {
-            str(item.get("book_id", "")).strip()
+        indexed_fingerprints = {
+            str(item.get("book_id", "")).strip(): item.get("source_fingerprint")
             for item in indexed_entries
             if str(item.get("book_id", "")).strip()
         }
@@ -186,7 +199,7 @@ def sync_library(batch_size: int = 100, force_refresh: bool = False) -> str:
             if book_id:
                 present_ids.add(book_id)
 
-        page_counts, page_results = _process_library_books(index, books, force_refresh, indexed_ids)
+        page_counts, page_results = _process_library_books(index, books, force_refresh, indexed_fingerprints)
         for key in ("indexed", "skipped", "unsupported", "failed"):
             counts[key] += page_counts[key]
         results.extend(page_results)
@@ -195,7 +208,7 @@ def sync_library(batch_size: int = 100, force_refresh: bool = False) -> str:
             break
         offset += batch_size
 
-    stale_ids = indexed_ids.difference(present_ids)
+    stale_ids = set(indexed_fingerprints).difference(present_ids)
     removed_results: list[dict[str, object]] = []
     for stale_id in sorted(stale_ids):
         try:

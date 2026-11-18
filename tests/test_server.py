@@ -1,6 +1,7 @@
 import asyncio
 import json
 
+from pergamos.rag.indexer import make_source_fingerprint
 from pergamos.server import mcp
 
 
@@ -67,7 +68,7 @@ def test_rag_search_library_combines_metadata_and_content(monkeypatch):
 def test_index_management_tools(monkeypatch):
     class FakeIndex:
         def list_books(self):
-            return [{"book_id": "42", "title": "Distributed Systems", "formats": ["epub"], "chunk_count": 3}]
+            return [{"book_id": "42", "title": "Distributed Systems", "formats": ["epub"], "chunk_count": 3, "source_fingerprint": make_source_fingerprint("epub", "https://example.test/42.epub")}]
 
         def delete_book(self, book_id):
             assert book_id == "42"
@@ -141,9 +142,9 @@ def test_index_library_skips_indexed_books_and_reports_failures(monkeypatch):
 
     class FakeIndex:
         def list_books(self):
-            return [{"book_id": "42", "title": "Already Indexed", "formats": ["epub"], "chunk_count": 3}]
+            return [{"book_id": "42", "title": "Already Indexed", "formats": ["epub"], "chunk_count": 3, "source_fingerprint": make_source_fingerprint("epub", "https://example.test/42.epub")}]
 
-        def index_book(self, book_id, title, download_url, format_name):
+        def index_book(self, book_id, title, download_url, format_name, source_fingerprint=None):
             if book_id == "77":
                 raise RuntimeError("download failed")
             return ["chunk"]
@@ -179,11 +180,11 @@ def test_sync_library_pages_library_and_removes_stale_index(monkeypatch):
 
         def list_books(self):
             return [
-                {"book_id": "42", "title": "Indexed", "formats": ["epub"], "chunk_count": 3},
-                {"book_id": "99", "title": "Deleted", "formats": ["epub"], "chunk_count": 2},
+                {"book_id": "42", "title": "Indexed", "formats": ["epub"], "chunk_count": 3, "source_fingerprint": make_source_fingerprint("epub", "https://example.test/42.epub")},
+                {"book_id": "99", "title": "Deleted", "formats": ["epub"], "chunk_count": 2, "source_fingerprint": make_source_fingerprint("epub", "https://example.test/99.epub")},
             ]
 
-        def index_book(self, book_id, title, download_url, format_name):
+        def index_book(self, book_id, title, download_url, format_name, source_fingerprint=None):
             return ["chunk"]
 
         def delete_book(self, book_id):
@@ -200,6 +201,42 @@ def test_sync_library_pages_library_and_removes_stale_index(monkeypatch):
     assert payload["counts"] == {"indexed": 1, "skipped": 1, "unsupported": 0, "failed": 0, "removed": 1}
     assert payload["pages"] == 1
     assert fake_index.deleted == ["99"]
+
+
+def test_sync_library_refreshes_changed_source(monkeypatch):
+    class DummyBook:
+        identifier = "42"
+        title = "Changed"
+        formats = [{"format": "epub", "url": "https://example.test/42.epub", "length": "200"}]
+
+    class FakeClient:
+        def list_all_books(self, limit, offset):
+            return [DummyBook()] if offset == 0 else []
+
+    class FakeIndex:
+        def list_books(self):
+            return [{
+                "book_id": "42",
+                "title": "Old",
+                "formats": ["epub"],
+                "chunk_count": 3,
+                "source_fingerprint": make_source_fingerprint("epub", "https://example.test/42.epub", "100"),
+            }]
+
+        def refresh_book(self, book_id, title, download_url, format_name, source_fingerprint=None):
+            assert source_fingerprint == make_source_fingerprint("epub", "https://example.test/42.epub", "200")
+            return ["new chunk"]
+
+        def delete_book(self, book_id):
+            return 0
+
+    monkeypatch.setattr("pergamos.server._client", lambda: FakeClient())
+    monkeypatch.setattr("pergamos.server._rag_index", lambda: FakeIndex())
+
+    result = asyncio.run(mcp.call_tool("sync_library", {"batch_size": 100, "force_refresh": False}))
+    payload = json.loads(result.content[0].text)
+
+    assert payload["counts"] == {"indexed": 1, "skipped": 0, "unsupported": 0, "failed": 0, "removed": 0}
 
 
 def test_search_book_content_includes_citation_metadata(monkeypatch):
