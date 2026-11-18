@@ -65,6 +65,7 @@ For the optional RAG tools, add the `PERGAMOS_RAG_DIR` environment variable if y
 - `list_libraries`: checks the server and returns the root OPDS feed.
 - `search_books`: performs a Calibre library-wide search across the metadata fields indexed by Calibre, including titles, authors, tags, comments, and identifiers. It accepts `query`, `limit` (1-100), and `offset`, and follows OPDS pagination up to the requested limit.
 - `list_all_books`: returns all books in the library by title and metadata without a search query, which is useful for research planning and later indexing work.
+- `index_library`: incrementally indexes EPUB/PDF content for a page of Calibre books, skips already indexed books, and reports per-book failures.
 - `get_book_details`: returns metadata and available format links for a Calibre book identifier.
 - `index_book_content`: downloads a selected book file, extracts the text, splits it into chunks, and stores the embeddings for semantic retrieval.
 - `search_book_content`: searches the indexed text chunks for one or more book IDs using a semantic query.
@@ -130,6 +131,14 @@ list_all_books(limit=100, offset=0)
 ```
 
 This is especially helpful for research planning, book-by-book indexing, or preparing a corpus of books for deeper semantic work.
+
+To index that corpus incrementally, process library pages in batches:
+
+```python
+index_library(limit=100, offset=0, force_refresh=False)
+```
+
+EPUB is preferred when it is available, otherwise PDF is used. Existing indexed books are skipped unless `force_refresh=True`. Unsupported formats and individual download/extraction failures are reported without stopping the rest of the batch.
 
 A single hybrid call is also available:
 

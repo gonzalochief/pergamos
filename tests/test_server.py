@@ -11,6 +11,7 @@ def test_server_registers_expected_tools():
         "search_books",
         "get_book_details",
         "list_all_books",
+        "index_library",
         "index_book_content",
         "search_book_content",
         "rag_search_library",
@@ -115,6 +116,47 @@ def test_list_all_books_returns_titles(monkeypatch):
     assert payload["count"] == 1
     assert payload["books"][0]["title"] == "Distributed Systems"
     assert payload["books"][0]["id"] == "42"
+
+
+def test_index_library_skips_indexed_books_and_reports_failures(monkeypatch):
+    class DummyBook:
+        def __init__(self, identifier, title, formats):
+            self.identifier = identifier
+            self.title = title
+            self.formats = formats
+
+        def as_dict(self):
+            return {"id": self.identifier, "title": self.title, "formats": self.formats}
+
+    class FakeClient:
+        def list_all_books(self, limit, offset):
+            assert limit == 100
+            assert offset == 0
+            return [
+                DummyBook("42", "Already Indexed", [{"format": "epub", "url": "https://example.test/42.epub"}]),
+                DummyBook("77", "Needs Indexing", [{"format": "pdf", "url": "https://example.test/77.pdf"}]),
+                DummyBook("88", "Unsupported", [{"format": "mobi", "url": "https://example.test/88.mobi"}]),
+            ]
+
+    class FakeIndex:
+        def list_books(self):
+            return [{"book_id": "42", "title": "Already Indexed", "formats": ["epub"], "chunk_count": 3}]
+
+        def index_book(self, book_id, title, download_url, format_name):
+            if book_id == "77":
+                raise RuntimeError("download failed")
+            return ["chunk"]
+
+    monkeypatch.setattr("pergamos.server._client", lambda: FakeClient())
+    monkeypatch.setattr("pergamos.server._rag_index", lambda: FakeIndex())
+
+    result = asyncio.run(mcp.call_tool("index_library", {"limit": 100, "offset": 0, "force_refresh": False}))
+    payload = json.loads(result.content[0].text)
+
+    assert payload["counts"] == {"indexed": 0, "skipped": 1, "unsupported": 1, "failed": 1}
+    assert payload["results"][0]["status"] == "skipped"
+    assert payload["results"][1]["status"] == "failed"
+    assert payload["results"][2]["status"] == "unsupported"
 
 
 def test_search_book_content_includes_citation_metadata(monkeypatch):

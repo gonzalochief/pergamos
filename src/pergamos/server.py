@@ -30,7 +30,7 @@ def list_libraries() -> str:
 
 @mcp.tool()
 def search_books(query: str, limit: int = 20, offset: int = 0) -> str:
-    """Search Calibre books by full text and return metadata plus available formats."""
+    """Search Calibre books by metadata and return book details plus available formats."""
     if not query.strip():
         return json.dumps({"error": "query must not be empty"})
     if not 1 <= limit <= 100 or offset < 0:
@@ -63,6 +63,82 @@ def list_all_books(limit: int = 100, offset: int = 0) -> str:
         return json.dumps({"count": len(books), "books": [book.as_dict() for book in books]}, ensure_ascii=False)
     except (ConfigurationError, CalibreError) as error:
         return json.dumps({"error": str(error)})
+
+
+def _preferred_format(formats: list[dict[str, str]]) -> dict[str, str] | None:
+    supported: dict[str, dict[str, str]] = {}
+    for item in formats:
+        format_name = str(item.get("format") or "").strip().lower()
+        url = str(item.get("url") or "").strip()
+        if not format_name:
+            lowered = f"{item.get('title', '')} {item.get('type', '')} {url}".lower()
+            if "epub" in lowered or "application/epub+zip" in lowered:
+                format_name = "epub"
+            elif "pdf" in lowered:
+                format_name = "pdf"
+        if format_name in {"epub", "pdf"} and url:
+            supported.setdefault(format_name, {"format": format_name, "url": url})
+    return supported.get("epub") or supported.get("pdf")
+
+
+@mcp.tool()
+def index_library(limit: int = 100, offset: int = 0, force_refresh: bool = False) -> str:
+    """Incrementally index EPUB or PDF content for a page of Calibre library books."""
+    if not 1 <= limit <= 1000 or offset < 0:
+        return json.dumps({"error": "limit must be 1-1000 and offset must be non-negative"})
+    try:
+        books = _client().list_all_books(limit=limit, offset=offset)
+        index = _rag_index()
+        indexed_ids = {
+            str(item.get("book_id", "")).strip()
+            for item in index.list_books()
+            if str(item.get("book_id", "")).strip()
+        }
+    except (ConfigurationError, CalibreError) as error:
+        return json.dumps({"error": str(error)})
+    except Exception as error:
+        return json.dumps({"error": str(error)})
+
+    counts = {"indexed": 0, "skipped": 0, "unsupported": 0, "failed": 0}
+    results: list[dict[str, object]] = []
+    for book in books:
+        book_id = str(book.identifier).strip()
+        title = str(book.title).strip()
+        formats = getattr(book, "formats", [])
+        preferred = _preferred_format(formats)
+
+        if not preferred:
+            counts["unsupported"] += 1
+            results.append({"book_id": book_id, "title": title, "status": "unsupported", "format": None})
+            continue
+
+        if book_id in indexed_ids and not force_refresh:
+            counts["skipped"] += 1
+            results.append({"book_id": book_id, "title": title, "status": "skipped", "format": preferred["format"]})
+            continue
+
+        try:
+            if force_refresh:
+                chunks = index.refresh_book(book_id, title, preferred["url"], preferred["format"])
+            else:
+                chunks = index.index_book(book_id, title, preferred["url"], preferred["format"])
+            counts["indexed"] += 1
+            indexed_ids.add(book_id)
+            results.append({"book_id": book_id, "title": title, "status": "indexed", "format": preferred["format"], "chunks": len(chunks)})
+        except Exception as error:
+            counts["failed"] += 1
+            results.append({"book_id": book_id, "title": title, "status": "failed", "format": preferred["format"], "error": str(error)})
+
+    return json.dumps(
+        {
+            "offset": offset,
+            "limit": limit,
+            "count": len(books),
+            "counts": counts,
+            "results": results,
+        },
+        ensure_ascii=False,
+    )
 
 
 def _rag_index() -> BookRAGIndex:
