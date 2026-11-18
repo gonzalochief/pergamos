@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 
@@ -10,6 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from .calibre_client import CalibreClient, CalibreError
 from .config import ConfigurationError, Settings
 from .rag.indexer import BookRAGIndex, make_source_fingerprint
+from .rag.sync_state import SyncStateStore
 
 mcp = MCPServer("Pergamos Calibre")
 
@@ -159,11 +161,28 @@ def index_library(limit: int = 100, offset: int = 0, force_refresh: bool = False
     )
 
 
-@mcp.tool()
-def sync_library(batch_size: int = 100, force_refresh: bool = False) -> str:
-    """Automatically sync the complete Calibre library into the local RAG index."""
-    if not 1 <= batch_size <= 1000:
-        return json.dumps({"error": "batch_size must be 1-1000"})
+def _sync_store() -> SyncStateStore:
+    return SyncStateStore(os.environ.get("PERGAMOS_RAG_DIR", ".pergamos_index"))
+
+
+def _run_sync(batch_size: int, force_refresh: bool, resume_offset: int = 0, initial_state: dict | None = None) -> str:
+    store = _sync_store()
+    counts = (initial_state or {}).get("counts", {}).copy() or {"indexed": 0, "skipped": 0, "unsupported": 0, "failed": 0, "removed": 0}
+    for key in ("indexed", "skipped", "unsupported", "failed", "removed"):
+        counts.setdefault(key, 0)
+    pages = int((initial_state or {}).get("pages", 0))
+    results: list[dict[str, object]] = []
+
+    state = store.save({
+        "status": "running",
+        "batch_size": batch_size,
+        "force_refresh": force_refresh,
+        "next_offset": resume_offset,
+        "pages": pages,
+        "counts": counts,
+        "seen_ids": sorted((initial_state or {}).get("seen_ids", [])),
+        "started_at": (initial_state or {}).get("started_at") or datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    })
 
     try:
         client = _client()
@@ -175,21 +194,21 @@ def sync_library(batch_size: int = 100, force_refresh: bool = False) -> str:
             if str(item.get("book_id", "")).strip()
         }
     except (ConfigurationError, CalibreError) as error:
-        return json.dumps({"error": str(error)})
+        state = store.save({**state, "status": "interrupted", "last_error": str(error), "next_offset": resume_offset})
+        return json.dumps({"status": "interrupted", "error": str(error), "pages": pages, "counts": counts, "results": results, "next_offset": resume_offset}, ensure_ascii=False)
     except Exception as error:
-        return json.dumps({"error": str(error)})
+        state = store.save({**state, "status": "interrupted", "last_error": str(error), "next_offset": resume_offset})
+        return json.dumps({"status": "interrupted", "error": str(error), "pages": pages, "counts": counts, "results": results, "next_offset": resume_offset}, ensure_ascii=False)
 
-    counts = {"indexed": 0, "skipped": 0, "unsupported": 0, "failed": 0, "removed": 0}
-    results: list[dict[str, object]] = []
-    present_ids: set[str] = set()
-    pages = 0
-    offset = 0
+    present_ids = set((initial_state or {}).get("seen_ids", []))
+    offset = resume_offset
 
     while True:
         try:
             books = client.list_all_books(limit=batch_size, offset=offset)
         except (ConfigurationError, CalibreError) as error:
-            return json.dumps({"error": str(error), "pages": pages, "counts": counts, "results": results}, ensure_ascii=False)
+            state = store.save({**state, "status": "interrupted", "last_error": str(error), "next_offset": offset, "pages": pages, "counts": counts})
+            return json.dumps({"status": "interrupted", "error": str(error), "pages": pages, "counts": counts, "results": results, "next_offset": offset}, ensure_ascii=False)
 
         if not books:
             break
@@ -204,7 +223,17 @@ def sync_library(batch_size: int = 100, force_refresh: bool = False) -> str:
             counts[key] += page_counts[key]
         results.extend(page_results)
 
+        state = store.save({
+            **state,
+            "status": "running",
+            "next_offset": offset + len(books),
+            "pages": pages,
+            "counts": counts,
+            "seen_ids": sorted(present_ids),
+        })
+
         if len(books) < batch_size:
+            offset += len(books)
             break
         offset += batch_size
 
@@ -219,8 +248,19 @@ def sync_library(batch_size: int = 100, force_refresh: bool = False) -> str:
             removed_results.append({"book_id": stale_id, "status": "failed", "error": str(error)})
 
     results.extend(removed_results)
+    store.save({
+        **state,
+        "status": "completed",
+        "next_offset": 0,
+        "pages": pages,
+        "counts": counts,
+        "seen_ids": sorted(present_ids),
+        "completed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "last_error": None,
+    })
     return json.dumps(
         {
+            "status": "completed",
             "batch_size": batch_size,
             "pages": pages,
             "count": len(present_ids),
@@ -228,6 +268,38 @@ def sync_library(batch_size: int = 100, force_refresh: bool = False) -> str:
             "results": results,
         },
         ensure_ascii=False,
+    )
+
+
+@mcp.tool()
+def sync_library(batch_size: int = 100, force_refresh: bool = False) -> str:
+    """Automatically sync the complete Calibre library into the local RAG index."""
+    if not 1 <= batch_size <= 1000:
+        return json.dumps({"error": "batch_size must be 1-1000"})
+    return _run_sync(batch_size=batch_size, force_refresh=force_refresh)
+
+
+@mcp.tool()
+def sync_status() -> str:
+    """Return the persisted state of the last library synchronization."""
+    return json.dumps(_sync_store().load(), ensure_ascii=False)
+
+
+@mcp.tool()
+def sync_resume(batch_size: int = 100, force_refresh: bool = False) -> str:
+    """Resume an interrupted library synchronization from its saved offset."""
+    if not 1 <= batch_size <= 1000:
+        return json.dumps({"error": "batch_size must be 1-1000"})
+    state = _sync_store().load()
+    if state.get("status") not in {"interrupted", "running"}:
+        return json.dumps({"status": state.get("status", "idle")}, ensure_ascii=False)
+    saved_batch = int(state.get("batch_size", batch_size))
+    saved_force = bool(state.get("force_refresh", force_refresh))
+    return _run_sync(
+        batch_size=saved_batch,
+        force_refresh=saved_force,
+        resume_offset=int(state.get("next_offset", 0)),
+        initial_state=state,
     )
 
 

@@ -14,6 +14,8 @@ def test_server_registers_expected_tools():
         "list_all_books",
         "index_library",
         "sync_library",
+        "sync_status",
+        "sync_resume",
         "index_book_content",
         "search_book_content",
         "rag_search_library",
@@ -237,6 +239,78 @@ def test_sync_library_refreshes_changed_source(monkeypatch):
     payload = json.loads(result.content[0].text)
 
     assert payload["counts"] == {"indexed": 1, "skipped": 0, "unsupported": 0, "failed": 0, "removed": 0}
+
+
+def test_sync_resume_continues_after_interruption(monkeypatch, tmp_path):
+    from pergamos.calibre_client import CalibreError
+
+    monkeypatch.setenv("PERGAMOS_RAG_DIR", str(tmp_path))
+
+    class DummyBook:
+        def __init__(self, identifier):
+            self.identifier = identifier
+            self.title = f"Book {identifier}"
+            self.formats = [{"format": "epub", "url": f"https://example.test/{identifier}.epub", "length": "100"}]
+
+    class FakeClient:
+        def list_all_books(self, limit, offset):
+            if offset == 0:
+                return [DummyBook("42")]
+            if offset == 1:
+                raise CalibreError("temporary outage")
+            if offset == 2:
+                return []
+            return [DummyBook("77")]
+
+    class FakeIndex:
+        def list_books(self):
+            return []
+
+        def index_book(self, book_id, title, download_url, format_name, source_fingerprint=None):
+            return ["chunk"]
+
+        def delete_book(self, book_id):
+            return 0
+
+    monkeypatch.setattr("pergamos.server._client", lambda: FakeClient())
+    monkeypatch.setattr("pergamos.server._rag_index", lambda: FakeIndex())
+
+    interrupted = asyncio.run(mcp.call_tool("sync_library", {"batch_size": 1, "force_refresh": False}))
+    interrupted_payload = json.loads(interrupted.content[0].text)
+    assert interrupted_payload["status"] == "interrupted"
+
+    status = asyncio.run(mcp.call_tool("sync_status", {}))
+    status_payload = json.loads(status.content[0].text)
+    assert status_payload["status"] == "interrupted"
+    assert status_payload["next_offset"] == 1
+
+    class ResumedClient:
+        def list_all_books(self, limit, offset):
+            if offset == 1:
+                return [DummyBook("77")]
+            return []
+
+    monkeypatch.setattr("pergamos.server._client", lambda: ResumedClient())
+
+    resumed = asyncio.run(mcp.call_tool("sync_resume", {}))
+    resumed_payload = json.loads(resumed.content[0].text)
+
+    assert resumed_payload["status"] == "completed"
+    assert resumed_payload["counts"]["indexed"] == 2
+
+
+def test_sync_status_and_resume_tools(monkeypatch, tmp_path):
+    monkeypatch.setenv("PERGAMOS_RAG_DIR", str(tmp_path))
+
+    status = asyncio.run(mcp.call_tool("sync_status", {}))
+    payload = json.loads(status.content[0].text)
+
+    assert payload["status"] == "idle"
+
+    resume = asyncio.run(mcp.call_tool("sync_resume", {"batch_size": 100, "force_refresh": False}))
+    resume_payload = json.loads(resume.content[0].text)
+
+    assert resume_payload["status"] in {"idle", "completed", "interrupted", "running"}
 
 
 def test_search_book_content_includes_citation_metadata(monkeypatch):

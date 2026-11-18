@@ -67,6 +67,8 @@ For the optional RAG tools, add the `PERGAMOS_RAG_DIR` environment variable if y
 - `list_all_books`: returns all books in the library by title and metadata without a search query, which is useful for research planning and later indexing work.
 - `index_library`: incrementally indexes EPUB/PDF content for a page of Calibre books, skips already indexed books, and reports per-book failures.
 - `sync_library`: automatically pages through the complete Calibre library, indexes new or refreshed books, and removes stale indexed entries.
+- `sync_status`: returns persisted synchronization progress and the last outcome.
+- `sync_resume`: resumes an interrupted or running synchronization from the saved offset.
 - `get_book_details`: returns metadata and available format links for a Calibre book identifier.
 - `index_book_content`: downloads a selected book file, extracts the text, splits it into chunks, and stores the embeddings for semantic retrieval.
 - `search_book_content`: searches the indexed text chunks for one or more book IDs using a semantic query.
@@ -145,7 +147,17 @@ For a complete automatic pass, use:
 sync_library(batch_size=100, force_refresh=False)
 ```
 
-The sync tool pages through the library, reports all pages and per-book outcomes, and removes index entries for book IDs that are no longer present in Calibre. It uses format, URL, and OPDS length metadata as a source fingerprint to refresh changed books while skipping unchanged sources.
+The sync tool pages through the library, reports all pages and per-book outcomes, and removes index entries for book IDs that are no longer present in Calibre.
+
+For resumable synchronization, use:
+
+```python
+sync_status()
+sync_resume(batch_size=100, force_refresh=False)
+```
+
+Sync progress is saved inside `PERGAMOS_RAG_DIR/sync-state.json`. Interrupted syncs resume from the saved offset; completed sync status is retained for inspection.
+ It uses format, URL, and OPDS length metadata as a source fingerprint to refresh changed books while skipping unchanged sources.
 
 EPUB is preferred when it is available, otherwise PDF is used. Existing indexed books are skipped unless `force_refresh=True`. Unsupported formats and individual download/extraction failures are reported without stopping the rest of the batch.
 
