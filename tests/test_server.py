@@ -12,6 +12,7 @@ def test_server_registers_expected_tools():
         "get_book_details",
         "list_all_books",
         "index_library",
+        "sync_library",
         "index_book_content",
         "search_book_content",
         "rag_search_library",
@@ -157,6 +158,48 @@ def test_index_library_skips_indexed_books_and_reports_failures(monkeypatch):
     assert payload["results"][0]["status"] == "skipped"
     assert payload["results"][1]["status"] == "failed"
     assert payload["results"][2]["status"] == "unsupported"
+
+
+def test_sync_library_pages_library_and_removes_stale_index(monkeypatch):
+    class DummyBook:
+        def __init__(self, identifier, title):
+            self.identifier = identifier
+            self.title = title
+            self.formats = [{"format": "epub", "url": f"https://example.test/{identifier}.epub"}]
+
+    class FakeClient:
+        def list_all_books(self, limit, offset):
+            if offset == 0:
+                return [DummyBook("42", "Indexed"), DummyBook("77", "New")]
+            return []
+
+    class FakeIndex:
+        def __init__(self):
+            self.deleted = []
+
+        def list_books(self):
+            return [
+                {"book_id": "42", "title": "Indexed", "formats": ["epub"], "chunk_count": 3},
+                {"book_id": "99", "title": "Deleted", "formats": ["epub"], "chunk_count": 2},
+            ]
+
+        def index_book(self, book_id, title, download_url, format_name):
+            return ["chunk"]
+
+        def delete_book(self, book_id):
+            self.deleted.append(book_id)
+            return 2
+
+    fake_index = FakeIndex()
+    monkeypatch.setattr("pergamos.server._client", lambda: FakeClient())
+    monkeypatch.setattr("pergamos.server._rag_index", lambda: fake_index)
+
+    result = asyncio.run(mcp.call_tool("sync_library", {"batch_size": 100, "force_refresh": False}))
+    payload = json.loads(result.content[0].text)
+
+    assert payload["counts"] == {"indexed": 1, "skipped": 1, "unsupported": 0, "failed": 0, "removed": 1}
+    assert payload["pages"] == 1
+    assert fake_index.deleted == ["99"]
 
 
 def test_search_book_content_includes_citation_metadata(monkeypatch):

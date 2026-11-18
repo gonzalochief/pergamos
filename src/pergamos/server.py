@@ -81,24 +81,7 @@ def _preferred_format(formats: list[dict[str, str]]) -> dict[str, str] | None:
     return supported.get("epub") or supported.get("pdf")
 
 
-@mcp.tool()
-def index_library(limit: int = 100, offset: int = 0, force_refresh: bool = False) -> str:
-    """Incrementally index EPUB or PDF content for a page of Calibre library books."""
-    if not 1 <= limit <= 1000 or offset < 0:
-        return json.dumps({"error": "limit must be 1-1000 and offset must be non-negative"})
-    try:
-        books = _client().list_all_books(limit=limit, offset=offset)
-        index = _rag_index()
-        indexed_ids = {
-            str(item.get("book_id", "")).strip()
-            for item in index.list_books()
-            if str(item.get("book_id", "")).strip()
-        }
-    except (ConfigurationError, CalibreError) as error:
-        return json.dumps({"error": str(error)})
-    except Exception as error:
-        return json.dumps({"error": str(error)})
-
+def _process_library_books(index: BookRAGIndex, books: list, force_refresh: bool, indexed_ids: set[str]) -> tuple[dict[str, int], list[dict[str, object]]]:
     counts = {"indexed": 0, "skipped": 0, "unsupported": 0, "failed": 0}
     results: list[dict[str, object]] = []
     for book in books:
@@ -129,11 +112,105 @@ def index_library(limit: int = 100, offset: int = 0, force_refresh: bool = False
             counts["failed"] += 1
             results.append({"book_id": book_id, "title": title, "status": "failed", "format": preferred["format"], "error": str(error)})
 
+    return counts, results
+
+
+@mcp.tool()
+def index_library(limit: int = 100, offset: int = 0, force_refresh: bool = False) -> str:
+    """Incrementally index EPUB or PDF content for a page of Calibre library books."""
+    if not 1 <= limit <= 1000 or offset < 0:
+        return json.dumps({"error": "limit must be 1-1000 and offset must be non-negative"})
+    try:
+        books = _client().list_all_books(limit=limit, offset=offset)
+        index = _rag_index()
+        indexed_ids = {
+            str(item.get("book_id", "")).strip()
+            for item in index.list_books()
+            if str(item.get("book_id", "")).strip()
+        }
+        counts, results = _process_library_books(index, books, force_refresh, indexed_ids)
+    except (ConfigurationError, CalibreError) as error:
+        return json.dumps({"error": str(error)})
+    except Exception as error:
+        return json.dumps({"error": str(error)})
+
     return json.dumps(
         {
             "offset": offset,
             "limit": limit,
             "count": len(books),
+            "counts": counts,
+            "results": results,
+        },
+        ensure_ascii=False,
+    )
+
+
+@mcp.tool()
+def sync_library(batch_size: int = 100, force_refresh: bool = False) -> str:
+    """Automatically sync the complete Calibre library into the local RAG index."""
+    if not 1 <= batch_size <= 1000:
+        return json.dumps({"error": "batch_size must be 1-1000"})
+
+    try:
+        client = _client()
+        index = _rag_index()
+        indexed_entries = index.list_books()
+        indexed_ids = {
+            str(item.get("book_id", "")).strip()
+            for item in indexed_entries
+            if str(item.get("book_id", "")).strip()
+        }
+    except (ConfigurationError, CalibreError) as error:
+        return json.dumps({"error": str(error)})
+    except Exception as error:
+        return json.dumps({"error": str(error)})
+
+    counts = {"indexed": 0, "skipped": 0, "unsupported": 0, "failed": 0, "removed": 0}
+    results: list[dict[str, object]] = []
+    present_ids: set[str] = set()
+    pages = 0
+    offset = 0
+
+    while True:
+        try:
+            books = client.list_all_books(limit=batch_size, offset=offset)
+        except (ConfigurationError, CalibreError) as error:
+            return json.dumps({"error": str(error), "pages": pages, "counts": counts, "results": results}, ensure_ascii=False)
+
+        if not books:
+            break
+        pages += 1
+        for book in books:
+            book_id = str(book.identifier).strip()
+            if book_id:
+                present_ids.add(book_id)
+
+        page_counts, page_results = _process_library_books(index, books, force_refresh, indexed_ids)
+        for key in ("indexed", "skipped", "unsupported", "failed"):
+            counts[key] += page_counts[key]
+        results.extend(page_results)
+
+        if len(books) < batch_size:
+            break
+        offset += batch_size
+
+    stale_ids = indexed_ids.difference(present_ids)
+    removed_results: list[dict[str, object]] = []
+    for stale_id in sorted(stale_ids):
+        try:
+            deleted = index.delete_book(stale_id)
+            counts["removed"] += 1
+            removed_results.append({"book_id": stale_id, "status": "removed", "deleted_chunks": deleted})
+        except Exception as error:
+            removed_results.append({"book_id": stale_id, "status": "failed", "error": str(error)})
+
+    results.extend(removed_results)
+    return json.dumps(
+        {
+            "batch_size": batch_size,
+            "pages": pages,
+            "count": len(present_ids),
             "counts": counts,
             "results": results,
         },
