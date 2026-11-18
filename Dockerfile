@@ -12,7 +12,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY . /app
 
 RUN python -m pip install --upgrade pip && \
-    python -m pip install --prefix=/install -e '.[rag]'
+    python -m pip install --prefix=/install -e '.[rag]' && \
+    mkdir -p /data/pergamos_index
 
 FROM gcr.io/distroless/python3-debian12:nonroot
 
@@ -27,6 +28,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY --from=builder /install /usr/local
 COPY --from=builder /app/src /app/src
 COPY --from=builder /app/tests /app/tests
+COPY --chown=65532:65532 --from=builder /data/pergamos_index /data/pergamos_index
 
 USER nonroot:nonroot
 

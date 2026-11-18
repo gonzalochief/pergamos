@@ -1,4 +1,4 @@
-.PHONY: install test run docker-up docker-down clean
+.PHONY: install test run docker-up docker-down docker-smoke clean
 
 install:
 	python3 -m venv .venv
@@ -16,6 +16,9 @@ docker-up:
 
 docker-down:
 	docker compose down -v
+
+docker-smoke:
+	docker compose run --rm pergamos /usr/bin/python3 /app/tests/docker_smoke.py
 
 clean:
 	rm -rf .venv .pergamos_index
