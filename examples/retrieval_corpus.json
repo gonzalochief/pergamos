@@ -1,0 +1,10 @@
+[
+  {
+    "query": "How do distributed systems achieve consensus?",
+    "relevant_ids": ["42:0", "42:1"]
+  },
+  {
+    "query": "What techniques improve fault tolerance?",
+    "relevant_ids": ["42:2"]
+  }
+]
