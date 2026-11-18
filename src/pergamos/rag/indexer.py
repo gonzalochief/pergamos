@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
-from .extractors import extract_text_from_epub, extract_text_from_pdf, split_text
+from .extractors import extract_epub_sections, extract_text_from_epub, extract_text_from_pdf, split_text
 
 
 def make_source_fingerprint(format_name: str, download_url: str, length: str | int | None = None) -> str:
@@ -67,11 +67,24 @@ class BookRAGIndex:
             self.download_book(download_url, tmp_path)
 
             if normalized == "epub":
-                text = extract_text_from_epub(str(tmp_path))
+                try:
+                    sections = extract_epub_sections(str(tmp_path))
+                except (FileNotFoundError, OSError):
+                    sections = []
+                    text = extract_text_from_epub(str(tmp_path))
+                text = "\n".join(section["text"] for section in sections) if sections else text
             else:
+                sections = []
                 text = extract_text_from_pdf(str(tmp_path))
 
-        chunks = split_text(text, chunk_size=700, overlap=80)
+        chunk_records: list[tuple[str, str | None]] = []
+        for section in sections:
+            for chunk in split_text(section["text"], chunk_size=700, overlap=80):
+                chunk_records.append((chunk, section["title"] or None))
+        if not sections:
+            chunk_records = [(chunk, None) for chunk in split_text(text, chunk_size=700, overlap=80)]
+
+        chunks = [chunk for chunk, _ in chunk_records]
         ids = [f"{book_id}:{index}" for index in range(len(chunks))]
         fingerprint = source_fingerprint or make_source_fingerprint(format_name, download_url)
         metadatas = [
@@ -80,6 +93,7 @@ class BookRAGIndex:
                 "title": title,
                 "format": format_name,
                 "chunk_index": index,
+                "section": chunk_records[index][1],
                 "source_fingerprint": fingerprint,
             }
             for index in range(len(chunks))

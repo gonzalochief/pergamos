@@ -2,7 +2,7 @@ from pathlib import Path
 
 from ebooklib import epub
 
-from pergamos.rag.extractors import extract_text_from_epub, extract_text_from_pdf, split_text
+from pergamos.rag.extractors import extract_epub_sections, extract_text_from_epub, extract_text_from_pdf, split_text
 from pergamos.rag.indexer import BookRAGIndex
 
 
@@ -84,6 +84,11 @@ def test_extract_real_epub(tmp_path):
     assert "Consensus across distributed nodes." in text
     assert "<h1>" not in text
 
+    sections = extract_epub_sections(str(path))
+    assert sections
+    assert sections[0]["title"] == "Agreement"
+    assert "Consensus across distributed nodes." in sections[0]["text"]
+
 
 def test_extract_real_pdf(tmp_path):
     path = tmp_path / "consensus.pdf"
@@ -125,6 +130,7 @@ def test_index_real_epub_end_to_end(tmp_path, monkeypatch):
     assert chunks
     assert any("Consensus across distributed nodes" in record["document"] for record in index.collection.records.values())
     assert all(record["metadata"]["source_fingerprint"] for record in index.collection.records.values())
+    assert all(record["metadata"]["section"] == "Agreement" for record in index.collection.records.values())
 
 
 def test_split_text_preserves_overlap():

@@ -321,7 +321,7 @@ def test_search_book_content_includes_citation_metadata(monkeypatch):
         lambda: type(
             "Index",
             (),
-            {"search": lambda self, query, book_ids=None, k=5: {"ids": [["42:0"]], "documents": [["consensus is important"]], "metadatas": [[{"book_id": "42", "title": "Distributed Systems", "format": "epub", "chunk_index": 0}]]}},
+            {"search": lambda self, query, book_ids=None, k=5: {"ids": [["42:0"]], "documents": [["consensus is important"]], "metadatas": [[{"book_id": "42", "title": "Distributed Systems", "format": "epub", "chunk_index": 0, "section": "Agreement"}]]}},
         )(),
     )
 
@@ -329,7 +329,8 @@ def test_search_book_content_includes_citation_metadata(monkeypatch):
     payload = json.loads(result.content[0].text)
 
     assert payload["matches"][0]["metadata"]["title"] == "Distributed Systems"
-    assert payload["matches"][0]["metadata"]["source"] == "Distributed Systems (epub, chunk 0)"
+    assert payload["matches"][0]["metadata"]["section"] == "Agreement"
+    assert payload["matches"][0]["metadata"]["source"] == "Distributed Systems (epub, section Agreement)"
 
 
 def test_refresh_book_index_tool(monkeypatch):

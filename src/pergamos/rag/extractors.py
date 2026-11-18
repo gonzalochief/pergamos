@@ -58,6 +58,44 @@ def _html_to_text(content: str) -> str:
     return parser.text()
 
 
+def extract_epub_sections(path: str) -> list[dict[str, str]]:
+    """Extract EPUB document sections with their visible title and text."""
+    try:
+        import ebooklib
+        from ebooklib import epub
+    except ModuleNotFoundError as exc:
+        raise RuntimeError("Install pergamos[rag] to enable EPUB extraction") from exc
+
+    book = epub.read_epub(path)
+    sections: list[dict[str, str]] = []
+    for item in book.get_items():
+        if item.get_type() not in {ebooklib.ITEM_DOCUMENT}:
+            continue
+        if item.get_name().lower().endswith(("nav.xhtml", "nav.html", "toc.xhtml", "toc.html")):
+            continue
+        content = item.get_content()
+        if not content:
+            continue
+        try:
+            text = content.decode("utf-8", errors="ignore")
+        except Exception:
+            text = str(content)
+
+        heading = ""
+        heading_parser = _VisibleTextParser()
+        import re
+        heading_match = re.search(r"<h[1-6][^>]*>(.*?)</h[1-6]>", text, flags=re.IGNORECASE | re.DOTALL)
+        if heading_match:
+            heading_parser.feed(heading_match.group(1))
+            heading = heading_parser.text()
+
+        plain_text = _html_to_text(text)
+        title = heading or str(getattr(item, "title", "") or getattr(item, "name", "") or "")
+        if plain_text:
+            sections.append({"title": title, "text": plain_text})
+    return sections
+
+
 def _iter_epub_texts(book) -> Iterable[str]:
     import ebooklib
     from ebooklib import epub

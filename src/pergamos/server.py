@@ -321,7 +321,10 @@ def _search_matches(response: dict) -> list[dict[str, object]]:
             title = str(metadata.get("title") or "Unknown title")
             format_name = str(metadata.get("format") or "unknown")
             chunk_index = metadata.get("chunk_index")
-            source = f"{title} ({format_name}, chunk {chunk_index})" if chunk_index is not None else f"{title} ({format_name})"
+            section = str(metadata.get("section") or "").strip()
+            location = f"section {section}" if section else f"chunk {chunk_index}" if chunk_index is not None else format_name
+            source = f"{title} ({format_name}, {location})"
+            metadata = {**metadata, "section": section or None}
             metadata = {**metadata, "title": title, "format": format_name, "source": source}
             matches.append({
                 "id": ids[index][doc_index] if index < len(ids) and doc_index < len(ids[index]) else None,
