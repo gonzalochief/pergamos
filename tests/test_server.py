@@ -65,6 +65,8 @@ def test_rag_search_library_combines_metadata_and_content(monkeypatch):
     assert payload["metadata"][0]["id"] == "42"
     assert payload["content"][0]["id"] == "42:0"
     assert payload["content"][0]["document"] == "consensus is important"
+    assert payload["hybrid_count"] == 2
+    assert all("hybrid_score" in item for item in payload["hybrid_matches"])
 
 
 def test_index_management_tools(monkeypatch):

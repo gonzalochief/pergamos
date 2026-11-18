@@ -75,7 +75,7 @@ For the optional RAG tools, add the `PERGAMOS_RAG_DIR` environment variable if y
 - `list_indexed_books`: returns the books currently present in the local vector store, including title, format, and chunk counts.
 - `delete_book_index`: removes all indexed chunks for a single Calibre book ID, useful for re-indexing or cleanup.
 - `refresh_book_index`: deletes stale chunks for a book and reindexes the current file so the content store stays fresh without a full rebuild.
-- `rag_search_library`: runs the metadata search and content search in one call, returning both the book hits and any matching indexed chunks.
+- `rag_search_library`: runs the metadata search and content search in one call, returning both the book hits, matching indexed chunks, and fused `hybrid_matches` ranked by reciprocal-rank fusion.
 
 The server does not change the library or download files. Format URLs are returned as metadata so Claude can identify available editions.
 
@@ -171,7 +171,7 @@ rag_search_library(
 )
 ```
 
-This returns the metadata hits from Calibre and any matching semantic snippets from the indexed content for those books.
+This returns the metadata hits from Calibre, matching semantic snippets from the indexed content, and a fused `hybrid_matches` list combining both result types.
 
 The semantic matches include citation-style metadata such as the book title, format, chunk index, and a `source` string that is suitable for agent responses.
 

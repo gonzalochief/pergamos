@@ -11,6 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from .calibre_client import CalibreClient, CalibreError
 from .config import ConfigurationError, Settings
 from .rag.indexer import BookRAGIndex, make_source_fingerprint
+from .rag.ranking import reciprocal_rank_fusion
 from .rag.sync_state import SyncStateStore
 
 mcp = MCPServer("Pergamos Calibre")
@@ -445,6 +446,7 @@ def rag_search_library(query: str, limit: int = 10, offset: int = 0, k: int = 5)
         except Exception:  # pragma: no cover - exercised at runtime if the optional index is absent
             content_matches = []
 
+    hybrid_matches = reciprocal_rank_fusion([metadata, content_matches], weights=[0.75, 1.0])
     return json.dumps(
         {
             "query": query.strip(),
@@ -452,6 +454,8 @@ def rag_search_library(query: str, limit: int = 10, offset: int = 0, k: int = 5)
             "metadata": metadata,
             "content_count": len(content_matches),
             "content": content_matches,
+            "hybrid_count": len(hybrid_matches),
+            "hybrid_matches": hybrid_matches,
         },
         ensure_ascii=False,
     )
