@@ -2,7 +2,7 @@ from pathlib import Path
 
 from ebooklib import epub
 
-from pergamos.rag.extractors import extract_epub_sections, extract_text_from_epub, extract_text_from_pdf, split_text
+from pergamos.rag.extractors import extract_epub_sections, extract_pdf_pages, extract_text_from_epub, extract_text_from_pdf, split_text
 from pergamos.rag.indexer import BookRAGIndex
 
 
@@ -97,6 +97,7 @@ def test_extract_real_pdf(tmp_path):
     text = extract_text_from_pdf(str(path))
 
     assert "Consensus across distributed nodes." in text
+    assert extract_pdf_pages(str(path)) == [{"page": 1, "text": "Consensus across distributed nodes."}]
 
 
 def test_index_real_epub_end_to_end(tmp_path, monkeypatch):
@@ -131,6 +132,26 @@ def test_index_real_epub_end_to_end(tmp_path, monkeypatch):
     assert any("Consensus across distributed nodes" in record["document"] for record in index.collection.records.values())
     assert all(record["metadata"]["source_fingerprint"] for record in index.collection.records.values())
     assert all(record["metadata"]["section"] == "Agreement" for record in index.collection.records.values())
+
+
+def test_index_real_pdf_page_metadata(tmp_path, monkeypatch):
+    path = tmp_path / "consensus.pdf"
+    make_minimal_pdf(path)
+
+    index = BookRAGIndex()
+    index.collection = _Collection()
+    index._embedder = _Embedder()
+
+    def copy_source(url, destination):
+        destination.write_bytes(path.read_bytes())
+        return destination
+
+    monkeypatch.setattr(index, "download_book", copy_source)
+
+    chunks = index.index_book("77", "Consensus", "https://example.test/consensus.pdf", "pdf")
+
+    assert chunks
+    assert all(record["metadata"]["page_number"] == 1 for record in index.collection.records.values())
 
 
 def test_split_text_preserves_overlap():

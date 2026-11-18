@@ -173,7 +173,7 @@ rag_search_library(
 
 This returns the metadata hits from Calibre, matching semantic snippets from the indexed content, and a fused `hybrid_matches` list combining both result types.
 
-The semantic matches include citation-style metadata such as the book title, format, chunk index, EPUB section title, and a `source` string that is suitable for agent responses.
+The semantic matches include citation-style metadata such as the book title, format, chunk index, EPUB section title, PDF page number, and a `source` string that is suitable for agent responses.
 
 When you need to maintain the local index, you can inspect or prune it without touching the library itself:
 

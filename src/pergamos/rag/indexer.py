@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
-from .extractors import extract_epub_sections, extract_text_from_epub, extract_text_from_pdf, split_text
+from .extractors import extract_epub_sections, extract_pdf_pages, extract_text_from_epub, extract_text_from_pdf, split_text
 
 
 def make_source_fingerprint(format_name: str, download_url: str, length: str | int | None = None) -> str:
@@ -75,16 +75,24 @@ class BookRAGIndex:
                 text = "\n".join(section["text"] for section in sections) if sections else text
             else:
                 sections = []
-                text = extract_text_from_pdf(str(tmp_path))
+                try:
+                    pdf_pages = extract_pdf_pages(str(tmp_path))
+                except (FileNotFoundError, OSError):
+                    pdf_pages = []
+                text = "\n".join(str(page["text"]) for page in pdf_pages) if pdf_pages else extract_text_from_pdf(str(tmp_path))
 
-        chunk_records: list[tuple[str, str | None]] = []
+        chunk_records: list[tuple[str, str | None, int | None]] = []
         for section in sections:
             for chunk in split_text(section["text"], chunk_size=700, overlap=80):
-                chunk_records.append((chunk, section["title"] or None))
-        if not sections:
-            chunk_records = [(chunk, None) for chunk in split_text(text, chunk_size=700, overlap=80)]
+                chunk_records.append((chunk, section["title"] or None, None))
+        if normalized == "pdf" and "pdf_pages" in locals():
+            for page in pdf_pages:
+                for chunk in split_text(str(page["text"]), chunk_size=700, overlap=80):
+                    chunk_records.append((chunk, None, int(page["page"])))
+        elif not sections:
+            chunk_records = [(chunk, None, None) for chunk in split_text(text, chunk_size=700, overlap=80)]
 
-        chunks = [chunk for chunk, _ in chunk_records]
+        chunks = [chunk for chunk, _, _ in chunk_records]
         ids = [f"{book_id}:{index}" for index in range(len(chunks))]
         fingerprint = source_fingerprint or make_source_fingerprint(format_name, download_url)
         metadatas = [
@@ -94,6 +102,7 @@ class BookRAGIndex:
                 "format": format_name,
                 "chunk_index": index,
                 "section": chunk_records[index][1],
+                "page_number": chunk_records[index][2],
                 "source_fingerprint": fingerprint,
             }
             for index in range(len(chunks))

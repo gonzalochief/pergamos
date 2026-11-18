@@ -125,6 +125,22 @@ def extract_text_from_epub(path: str) -> str:
     return "\n".join(_iter_epub_texts(book))
 
 
+def extract_pdf_pages(path: str) -> list[dict[str, object]]:
+    """Extract visible text and a 1-based page number for every PDF page."""
+    try:
+        from pypdf import PdfReader
+    except ModuleNotFoundError as exc:
+        raise RuntimeError("Install pergamos[rag] to enable PDF extraction") from exc
+
+    reader = PdfReader(path)
+    pages: list[dict[str, object]] = []
+    for page_number, page in enumerate(reader.pages, start=1):
+        page_text = " ".join((page.extract_text() or "").split())
+        if page_text:
+            pages.append({"page": page_number, "text": page_text})
+    return pages
+
+
 def extract_text_from_pdf(path: str) -> str:
     """Extract readable text from a PDF file."""
     try:

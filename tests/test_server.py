@@ -321,7 +321,7 @@ def test_search_book_content_includes_citation_metadata(monkeypatch):
         lambda: type(
             "Index",
             (),
-            {"search": lambda self, query, book_ids=None, k=5: {"ids": [["42:0"]], "documents": [["consensus is important"]], "metadatas": [[{"book_id": "42", "title": "Distributed Systems", "format": "epub", "chunk_index": 0, "section": "Agreement"}]]}},
+            {"search": lambda self, query, book_ids=None, k=5: {"ids": [["42:0"]], "documents": [["consensus is important"]], "metadatas": [[{"book_id": "42", "title": "Distributed Systems", "format": "epub", "chunk_index": 0, "section": "Agreement", "page_number": None}]]}},
         )(),
     )
 
