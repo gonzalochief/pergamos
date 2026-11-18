@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from html.parser import HTMLParser
 from typing import Iterable
 
 
@@ -29,6 +30,34 @@ def split_text(text: str, chunk_size: int = 700, overlap: int = 80) -> list[str]
     return chunks
 
 
+class _VisibleTextParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag in {"p", "div", "br", "h1", "h2", "h3", "h4", "h5", "h6", "li", "tr"}:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in {"p", "div", "br", "h1", "h2", "h3", "h4", "h5", "h6", "li", "tr"}:
+            self.parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if data.strip():
+            self.parts.append(data)
+
+    def text(self) -> str:
+        return " ".join("".join(self.parts).split())
+
+
+def _html_to_text(content: str) -> str:
+    parser = _VisibleTextParser()
+    parser.feed(content)
+    parser.close()
+    return parser.text()
+
+
 def _iter_epub_texts(book) -> Iterable[str]:
     import ebooklib
     from ebooklib import epub
@@ -42,8 +71,9 @@ def _iter_epub_texts(book) -> Iterable[str]:
                 text = content.decode("utf-8", errors="ignore")
             except Exception:
                 text = str(content)
-            if text:
-                yield text
+            plain_text = _html_to_text(text)
+            if plain_text:
+                yield plain_text
 
 
 def extract_text_from_epub(path: str) -> str:
