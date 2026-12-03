@@ -12,7 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY . /app
 
 RUN python -m pip install --upgrade pip && \
-    python -m pip install --prefix=/install -e '.[rag]' && \
+    python -m pip install --ignore-installed --prefix=/install --extra-index-url https://download.pytorch.org/whl/cpu 'torch==2.15.0+cpu' typing_extensions -e '.[rag]' && \
     mkdir -p /data/pergamos_index
 
 FROM gcr.io/distroless/python3-debian12:nonroot
