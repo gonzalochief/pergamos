@@ -1,0 +1,19 @@
+{
+	"mcpServers": {
+		"pergamos-calibre": {
+			"type": "stdio",
+			"command": "python3",
+			"args": [
+				"-m",
+				"pergamos.server"
+			],
+			"tools": [
+				"*"
+			],
+			"env": {
+				"PYTHONPATH": "/Users/gonzalodiazhoyos/mcp/pergamos/src",
+				"CALIBRE_SERVER_URL": "http://127.0.0.1:8080"
+			}
+		}
+	}
+}
