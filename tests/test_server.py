@@ -165,7 +165,7 @@ def test_index_library_skips_indexed_books_and_reports_failures(monkeypatch):
     assert payload["results"][2]["status"] == "unsupported"
 
 
-def test_sync_library_pages_library_and_removes_stale_index(monkeypatch):
+def test_sync_library_pages_library_and_removes_stale_index(monkeypatch, tmp_path):
     class DummyBook:
         def __init__(self, identifier, title):
             self.identifier = identifier
@@ -196,6 +196,7 @@ def test_sync_library_pages_library_and_removes_stale_index(monkeypatch):
             return 2
 
     fake_index = FakeIndex()
+    monkeypatch.setenv("PERGAMOS_RAG_DIR", str(tmp_path))
     monkeypatch.setattr("pergamos.server._client", lambda: FakeClient())
     monkeypatch.setattr("pergamos.server._rag_index", lambda: fake_index)
 
@@ -205,6 +206,11 @@ def test_sync_library_pages_library_and_removes_stale_index(monkeypatch):
     assert payload["counts"] == {"indexed": 1, "skipped": 1, "unsupported": 0, "failed": 0, "removed": 1}
     assert payload["pages"] == 1
     assert fake_index.deleted == ["99"]
+
+    status = asyncio.run(mcp.call_tool("sync_status", {}))
+    status_payload = json.loads(status.content[0].text)
+    assert status_payload["status"] == "completed"
+    assert {outcome["book_id"] for outcome in status_payload["outcomes"]} == {"42", "77", "99"}
 
 
 def test_sync_library_refreshes_changed_source(monkeypatch):

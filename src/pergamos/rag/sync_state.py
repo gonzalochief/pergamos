@@ -30,6 +30,7 @@ class SyncStateStore:
             "pages": 0,
             "counts": {"indexed": 0, "skipped": 0, "unsupported": 0, "failed": 0, "removed": 0},
             "seen_ids": [],
+            "outcomes": [],
             "updated_at": None,
         }
 
@@ -68,6 +69,29 @@ class SyncStateStore:
         seen_ids = data.get("seen_ids")
         if isinstance(seen_ids, list):
             state["seen_ids"] = sorted({str(item).strip() for item in seen_ids if item is not None and str(item).strip()})
+
+        outcomes = data.get("outcomes")
+        if isinstance(outcomes, list):
+            normalized_outcomes = []
+            for outcome in outcomes:
+                if not isinstance(outcome, dict):
+                    continue
+                book_id = str(outcome.get("book_id") or "").strip()
+                outcome_status = outcome.get("status")
+                if not book_id or outcome_status not in {"indexed", "refreshed", "skipped", "unsupported", "failed", "removed"}:
+                    continue
+                normalized = {
+                    "book_id": book_id,
+                    "title": str(outcome.get("title") or "Unknown title").strip(),
+                    "status": outcome_status,
+                    "format": str(outcome.get("format") or "").strip() or None,
+                    "chunks": self._safe_positive_int(outcome.get("chunks"), 0) if isinstance(outcome.get("chunks"), int) else None,
+                    "timestamp": str(outcome.get("timestamp") or utc_now()).strip(),
+                }
+                if outcome.get("error"):
+                    normalized["error"] = str(outcome["error"])
+                normalized_outcomes.append(normalized)
+            state["outcomes"] = normalized_outcomes
 
         for key in ("started_at", "completed_at", "updated_at", "last_error"):
             value = data.get(key)

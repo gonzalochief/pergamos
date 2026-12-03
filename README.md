@@ -282,7 +282,7 @@ sync_status()
 sync_resume(batch_size=100, force_refresh=False)
 ```
 
-Sync progress is saved inside `PERGAMOS_RAG_DIR/sync-state.json`. Interrupted syncs resume from the saved offset; completed sync status is retained for inspection.
+Sync progress is saved inside `PERGAMOS_RAG_DIR/sync-state.json`. Interrupted syncs resume from the saved offset; completed sync status is retained for inspection. `sync_status` also returns a timestamped `outcomes` list with each book ID, title, format, status, chunk count or error, and source result.
  It uses format, URL, and OPDS length metadata as a source fingerprint to refresh changed books while skipping unchanged sources.
 
 EPUB is preferred when it is available, otherwise PDF is used. Existing indexed books are skipped unless `force_refresh=True`. Unsupported formats and individual download/extraction failures are reported without stopping the rest of the batch.

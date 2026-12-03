@@ -46,6 +46,23 @@ def test_sync_state_normalizes_partial_and_invalid_fields(tmp_path):
     assert state["seen_ids"] == ["42", "77"]
 
 
+def test_sync_state_normalizes_per_book_outcomes(tmp_path):
+    store = SyncStateStore(str(tmp_path))
+    state = store.normalize({
+        "status": "completed",
+        "outcomes": [
+            {"book_id": "42", "title": "Indexed", "status": "indexed", "format": "epub", "chunks": 3, "timestamp": "2026-12-03T12:00:00Z"},
+            {"book_id": "77", "title": "Failed", "status": "failed", "format": "pdf", "error": "download failed", "timestamp": "2026-12-03T12:01:00Z"},
+            {"book_id": None, "status": "ignored"},
+        ],
+    })
+
+    assert state["outcomes"] == [
+        {"book_id": "42", "title": "Indexed", "status": "indexed", "format": "epub", "chunks": 3, "timestamp": "2026-12-03T12:00:00Z"},
+        {"book_id": "77", "title": "Failed", "status": "failed", "format": "pdf", "chunks": None, "error": "download failed", "timestamp": "2026-12-03T12:01:00Z"},
+    ]
+
+
 def test_sync_state_save_and_reload(tmp_path):
     store = SyncStateStore(str(tmp_path))
     saved = store.save({"status": "interrupted", "next_offset": 100, "counts": {"indexed": 3}})

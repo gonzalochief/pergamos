@@ -172,7 +172,7 @@ def _run_sync(batch_size: int, force_refresh: bool, resume_offset: int = 0, init
     for key in ("indexed", "skipped", "unsupported", "failed", "removed"):
         counts.setdefault(key, 0)
     pages = int((initial_state or {}).get("pages", 0))
-    results: list[dict[str, object]] = []
+    results: list[dict[str, object]] = list((initial_state or {}).get("outcomes", []))
 
     state = store.save({
         "status": "running",
@@ -182,6 +182,7 @@ def _run_sync(batch_size: int, force_refresh: bool, resume_offset: int = 0, init
         "pages": pages,
         "counts": counts,
         "seen_ids": sorted((initial_state or {}).get("seen_ids", [])),
+        "outcomes": results,
         "started_at": (initial_state or {}).get("started_at") or datetime.datetime.now(datetime.timezone.utc).isoformat(),
     })
 
@@ -222,7 +223,12 @@ def _run_sync(batch_size: int, force_refresh: bool, resume_offset: int = 0, init
         page_counts, page_results = _process_library_books(index, books, force_refresh, indexed_fingerprints)
         for key in ("indexed", "skipped", "unsupported", "failed"):
             counts[key] += page_counts[key]
-        results.extend(page_results)
+        timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        persisted_page_results = []
+        for outcome in page_results:
+            persisted_outcome = {**outcome, "timestamp": timestamp}
+            persisted_page_results.append(persisted_outcome)
+        results.extend(persisted_page_results)
 
         state = store.save({
             **state,
@@ -231,6 +237,7 @@ def _run_sync(batch_size: int, force_refresh: bool, resume_offset: int = 0, init
             "pages": pages,
             "counts": counts,
             "seen_ids": sorted(present_ids),
+            "outcomes": results,
         })
 
         if len(books) < batch_size:
@@ -248,7 +255,9 @@ def _run_sync(batch_size: int, force_refresh: bool, resume_offset: int = 0, init
         except Exception as error:
             removed_results.append({"book_id": stale_id, "status": "failed", "error": str(error)})
 
-    results.extend(removed_results)
+    removed_timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    persisted_removed_results = [{**outcome, "timestamp": removed_timestamp} for outcome in removed_results]
+    results.extend(persisted_removed_results)
     store.save({
         **state,
         "status": "completed",
@@ -256,6 +265,7 @@ def _run_sync(batch_size: int, force_refresh: bool, resume_offset: int = 0, init
         "pages": pages,
         "counts": counts,
         "seen_ids": sorted(present_ids),
+        "outcomes": results,
         "completed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "last_error": None,
     })
