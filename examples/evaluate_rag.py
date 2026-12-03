@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 
-from pergamos.rag.evaluation import evaluate_corpus, load_evaluation_corpus
+from pergamos.rag.benchmark import compare_strategies
+from pergamos.rag.evaluation import load_evaluation_corpus
+from pergamos.rag.ranking import reciprocal_rank_fusion
 from pergamos.rag.indexer import BookRAGIndex
 
 
@@ -18,12 +20,45 @@ def main() -> None:
 
     index = BookRAGIndex(persist_dir=args.rag_dir)
 
-    def search(query: str, k: int) -> list[str]:
+    def vector_search(query: str, k: int) -> list[str]:
         response = index.search(query=query, k=k)
         nested_ids = response.get("ids", [])
         return [str(chunk_id) for group in nested_ids for chunk_id in group]
 
-    result = evaluate_corpus(load_evaluation_corpus(args.corpus), search, k=args.k)
+    def metadata_search(query: str, k: int) -> list[str]:
+        response = index.search(query=query, k=k)
+        metadatas = response.get("metadatas", [])
+        ids = response.get("ids", [])
+        chunks = []
+        for outer_index, metadata_group in enumerate(metadatas):
+            for inner_index, metadata in enumerate(metadata_group):
+                if not isinstance(metadata, dict):
+                    continue
+                chunk_id = ids[outer_index][inner_index] if outer_index < len(ids) and inner_index < len(ids[outer_index]) else None
+                chunks.append(str(chunk_id) if chunk_id else str(metadata.get("book_id", "")))
+        return chunks[:k]
+
+    def hybrid_search(query: str, k: int) -> list[str]:
+        response = index.search(query=query, k=k)
+        nested_ids = response.get("ids", [])
+        vector_items = []
+        for outer_index, ids in enumerate(nested_ids):
+            for inner_index, chunk_id in enumerate(ids):
+                vector_items.append({"id": str(chunk_id), "rank": inner_index + 1})
+
+        metadata_items = []
+        for chunk_id in metadata_search(query, k):
+            metadata_items.append({"book_id": chunk_id, "rank": len(metadata_items) + 1})
+
+        fused = reciprocal_rank_fusion([metadata_items, vector_items])
+        return [str(item.get("id") or item.get("book_id") or "") for item in fused[:k]]
+
+    corpus = load_evaluation_corpus(args.corpus)
+    result = compare_strategies(
+        corpus,
+        {"vector": vector_search, "metadata": metadata_search, "hybrid": hybrid_search},
+        k=args.k,
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
