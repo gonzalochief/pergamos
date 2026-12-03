@@ -1,6 +1,6 @@
 import json
 
-from pergamos.rag.evaluation import evaluate_corpus, load_evaluation_corpus, recall_at_k, reciprocal_rank
+from pergamos.rag.evaluation import evaluate_corpus, load_evaluation_corpus, recall_at_k, reciprocal_rank, validate_metrics
 
 
 def test_recall_at_k_and_reciprocal_rank():
@@ -26,6 +26,13 @@ def test_evaluate_corpus_with_search_callback():
     result = evaluate_corpus(corpus, lambda query, k: rankings[query][:k], k=2)
 
     assert result == {"queries": 2, "k": 2, "recall_at_k": 1.0, "mrr": 0.75}
+
+
+def test_validate_metrics_passes_and_fails_thresholds():
+    metrics = {"queries": 2, "k": 5, "recall_at_k": 0.75, "mrr": 0.5}
+
+    assert validate_metrics(metrics, minimum_recall=0.75, minimum_mrr=0.5)["passed"] is True
+    assert validate_metrics(metrics, minimum_recall=0.8, minimum_mrr=0.5)["passed"] is False
 
 
 def test_load_evaluation_corpus(tmp_path):

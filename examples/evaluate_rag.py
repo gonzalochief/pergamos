@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 
 from pergamos.rag.benchmark import compare_strategies
-from pergamos.rag.evaluation import load_evaluation_corpus
+from pergamos.rag.evaluation import load_evaluation_corpus, validate_metrics
 from pergamos.rag.ranking import reciprocal_rank_fusion
 from pergamos.rag.indexer import BookRAGIndex
 
@@ -16,6 +17,8 @@ def main() -> None:
     parser.add_argument("corpus", help="Path to a JSON retrieval corpus")
     parser.add_argument("--k", type=int, default=5)
     parser.add_argument("--rag-dir", default=".pergamos_index")
+    parser.add_argument("--minimum-recall", type=float, default=0.0)
+    parser.add_argument("--minimum-mrr", type=float, default=0.0)
     args = parser.parse_args()
 
     index = BookRAGIndex(persist_dir=args.rag_dir)
@@ -59,7 +62,15 @@ def main() -> None:
         {"vector": vector_search, "metadata": metadata_search, "hybrid": hybrid_search},
         k=args.k,
     )
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    validated = {
+        name: validate_metrics(metrics, args.minimum_recall, args.minimum_mrr)
+        for name, metrics in result.items()
+    }
+    print(json.dumps(validated, ensure_ascii=False, indent=2))
+
+    if args.minimum_recall > 0.0 or args.minimum_mrr > 0.0:
+        if not all(metrics["passed"] for metrics in validated.values()):
+            sys.exit(1)
 
 
 if __name__ == "__main__":

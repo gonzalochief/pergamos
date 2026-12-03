@@ -6,5 +6,13 @@
   {
     "query": "What techniques improve fault tolerance?",
     "relevant_ids": ["42:2"]
+  },
+  {
+    "query": "What does the PDF say about distributed-node consensus?",
+    "relevant_ids": ["77:0"]
+  },
+  {
+    "query": "Which section explains agreement among nodes?",
+    "relevant_ids": ["42:0"]
   }
 ]

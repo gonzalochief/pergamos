@@ -30,6 +30,23 @@ def reciprocal_rank(relevant_ids: Iterable[str], ranked_ids: Iterable[str]) -> f
     return 0.0
 
 
+def validate_metrics(metrics: dict, minimum_recall: float = 0.0, minimum_mrr: float = 0.0) -> dict:
+    """Validate retrieval metrics against minimum quality thresholds."""
+    if not 0.0 <= minimum_recall <= 1.0:
+        raise ValueError("minimum_recall must be between 0 and 1")
+    if not 0.0 <= minimum_mrr <= 1.0:
+        raise ValueError("minimum_mrr must be between 0 and 1")
+
+    recall_passed = float(metrics.get("recall_at_k", 0.0)) >= minimum_recall
+    mrr_passed = float(metrics.get("mrr", 0.0)) >= minimum_mrr
+    return {
+        **metrics,
+        "minimum_recall": minimum_recall,
+        "minimum_mrr": minimum_mrr,
+        "passed": recall_passed and mrr_passed,
+    }
+
+
 def evaluate_corpus(
     corpus: Iterable[dict],
     search: Callable[[str, int], list[str]],
