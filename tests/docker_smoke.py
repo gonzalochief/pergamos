@@ -16,6 +16,9 @@ def main() -> None:
     import pypdf
     import sentence_transformers
 
+    import mcp
+    from pergamos.server import mcp as pergamos_mcp
+
     client = chromadb.PersistentClient(path=persist_dir)
     collection = client.get_or_create_collection("pergamos_docker_smoke")
     collection.upsert(
@@ -25,13 +28,16 @@ def main() -> None:
         metadatas=[{"book_id": "docker-smoke", "title": "Docker Smoke"}],
     )
     result = collection.get(ids=["docker-smoke:0"])
+    persisted = bool(result.get("ids") and "docker-smoke:0" in result["ids"])
 
     print(json.dumps({
         "chromadb": True,
         "ebooklib": True,
         "pypdf": True,
         "sentence_transformers": True,
-        "persisted": bool(result.get("ids") and "docker-smoke:0" in result["ids"]),
+        "mcp": True,
+        "pergamos_mcp": bool(pergamos_mcp),
+        "persisted": persisted,
         "persist_dir": persist_dir,
     }, sort_keys=True))
 

@@ -18,6 +18,7 @@ docker-down:
 	docker compose down -v
 
 docker-smoke:
+	docker compose build pergamos
 	docker compose run --no-deps --rm --entrypoint /usr/bin/python3 pergamos /app/tests/docker_smoke.py
 
 clean:
