@@ -349,7 +349,7 @@ Run them with:
 .venv/bin/python examples/evaluate_rag.py examples/retrieval_corpus.json --k 5
 ```
 
-The evaluation example uses a JSON corpus of queries and relevant chunk IDs. It compares vector-only, metadata-only, and hybrid reciprocal-rank results, reporting `recall_at_k` and MRR so retrieval changes can be measured without modifying runtime behavior.
+The evaluation example uses a JSON corpus of queries and relevant chunk IDs. It compares vector-only, metadata-only, and hybrid reciprocal-rank results, reports `recall_at_k` and MRR, and prints the best tested metadata/vector weight pair so retrieval changes can be measured without modifying runtime behavior.
 
 ## Docker Compose
 

@@ -8,7 +8,7 @@ import sys
 
 from pergamos.rag.benchmark import compare_strategies
 from pergamos.rag.evaluation import load_evaluation_corpus, validate_metrics
-from pergamos.rag.ranking import reciprocal_rank_fusion
+from pergamos.rag.ranking import reciprocal_rank_fusion, tune_fusion_weights
 from pergamos.rag.indexer import BookRAGIndex
 
 
@@ -66,7 +66,15 @@ def main() -> None:
         name: validate_metrics(metrics, args.minimum_recall, args.minimum_mrr)
         for name, metrics in result.items()
     }
-    print(json.dumps(validated, ensure_ascii=False, indent=2))
+    tuning = tune_fusion_weights(
+        corpus,
+        metadata_search=metadata_search,
+        vector_search=vector_search,
+        candidates=[(0.25, 1.0), (0.5, 1.0), (1.0, 1.0), (1.0, 0.5), (1.0, 0.25)],
+        k=args.k,
+    )
+    output = {"strategies": validated, "tuned_fusion": tuning[0] if tuning else None}
+    print(json.dumps(output, ensure_ascii=False, indent=2))
 
     if args.minimum_recall > 0.0 or args.minimum_mrr > 0.0:
         if not all(metrics["passed"] for metrics in validated.values()):
