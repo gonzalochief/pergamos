@@ -1,0 +1,31 @@
+name: Docker RAG smoke
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  docker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Clear Docker RAG smoke volume
+        run: docker volume rm -f pergamos_pergamos_index || true
+
+      - name: Build Pergamos image
+        run: docker compose build pergamos
+
+      - name: Run Docker RAG smoke
+        run: docker compose run --no-deps --rm --entrypoint /usr/bin/python3 pergamos /app/tests/docker_smoke.py
+
+      - name: Run smoke a second time for persistence
+        run: |
+          docker compose run --no-deps --rm --entrypoint /usr/bin/python3 pergamos /app/tests/docker_smoke.py
