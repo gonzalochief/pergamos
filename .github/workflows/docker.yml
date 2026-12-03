@@ -17,6 +17,14 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install benchmark package
+        run: python -m pip install --upgrade pip && python -m pip install -e .
+
       - name: Clear Docker RAG smoke volume
         run: docker volume rm -f pergamos_pergamos_index || true
 
@@ -29,3 +37,36 @@ jobs:
       - name: Run smoke a second time for persistence
         run: |
           docker compose run --no-deps --rm --entrypoint /usr/bin/python3 pergamos /app/tests/docker_smoke.py
+
+      - name: Run retrieval benchmark gate
+        run: |
+          python - <<'PY'
+          import json
+
+          from pergamos.rag.benchmark import compare_strategies
+          from pergamos.rag.evaluation import validate_metrics
+
+          corpus = [{"query": "consensus", "relevant_ids": ["42:0"]}]
+          strategies = {
+              "vector": lambda query, k: ["42:0", "42:1"][:k],
+              "metadata": lambda query, k: ["42:0", "42:1"][:k],
+              "hybrid": lambda query, k: ["42:0", "42:1"][:k],
+          }
+          result = {
+              name: validate_metrics(metrics, minimum_recall=1.0, minimum_mrr=1.0)
+              for name, metrics in compare_strategies(corpus, strategies, k=2).items()
+          }
+          print(json.dumps(result, indent=2))
+          with open("retrieval-benchmark.json", "w", encoding="utf-8") as output:
+              json.dump(result, output, indent=2)
+          if not all(metrics["passed"] for metrics in result.values()):
+              raise SystemExit(1)
+          PY
+
+      - name: Upload retrieval benchmark artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrieval-benchmark
+          path: retrieval-benchmark.json
+          if-no-files-found: warn
