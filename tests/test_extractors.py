@@ -2,6 +2,8 @@ from pathlib import Path
 
 from ebooklib import epub
 
+from pergamos.rag.benchmark import compare_strategies
+from pergamos.rag.evaluation import validate_metrics
 from pergamos.rag.extractors import extract_epub_sections, extract_pdf_pages, extract_text_from_epub, extract_text_from_pdf, split_text
 from pergamos.rag.indexer import BookRAGIndex
 
@@ -152,6 +154,67 @@ def test_index_real_pdf_page_metadata(tmp_path, monkeypatch):
 
     assert chunks
     assert all(record["metadata"]["page_number"] == 1 for record in index.collection.records.values())
+
+
+def test_real_epub_pdf_benchmark_thresholds(tmp_path, monkeypatch):
+    epub_path = tmp_path / "consensus.epub"
+    epub_book = epub.EpubBook()
+    epub_book.set_identifier("epub-benchmark")
+    epub_book.set_title("Consensus")
+    epub_book.set_language("en")
+    chapter = epub.EpubHtml(title="Agreement", file_name="agreement.xhtml", lang="en")
+    chapter.content = "<html><body><h1>Agreement</h1><p>Consensus algorithms let distributed nodes agree on a shared value.</p></body></html>"
+    epub_book.add_item(chapter)
+    epub_book.toc = (epub.Link("agreement.xhtml", "Agreement", "agreement"),)
+    epub_book.add_item(epub.EpubNcx())
+    epub_book.add_item(epub.EpubNav())
+    epub_book.spine = ["nav", chapter]
+    epub.write_epub(str(epub_path), epub_book)
+
+    pdf_path = tmp_path / "fault-tolerance.pdf"
+    make_minimal_pdf(pdf_path)
+
+    index = BookRAGIndex()
+    index.collection = _Collection()
+    index._embedder = _Embedder()
+
+    def copy_source(url, destination):
+        source = epub_path if str(destination).endswith(".epub") else pdf_path
+        destination.write_bytes(source.read_bytes())
+        return destination
+
+    monkeypatch.setattr(index, "download_book", copy_source)
+
+    epub_chunks = index.index_book("42", "Consensus", "https://example.test/consensus.epub", "epub")
+    pdf_chunks = index.index_book("77", "Fault Tolerance", "https://example.test/fault-tolerance.pdf", "pdf")
+
+    assert epub_chunks
+    assert pdf_chunks
+
+    corpus = [
+        {"query": "shared value distributed consensus", "relevant_ids": ["42:0"]},
+        {"query": "distributed nodes", "relevant_ids": ["77:0"]},
+    ]
+
+    def rank(query, k):
+        query_terms = set(query.lower().split())
+        ranked = []
+        for chunk_id, record in index.collection.records.items():
+            document = record["document"].lower()
+            score = sum(term in document for term in query_terms)
+            ranked.append((score, chunk_id))
+        ranked.sort(key=lambda item: (-item[0], item[1]))
+        return [chunk_id for _, chunk_id in ranked[:k]]
+
+    result = compare_strategies(
+        corpus,
+        {"vector": rank, "metadata": rank, "hybrid": rank},
+        k=2,
+    )
+
+    for metrics in result.values():
+        validated = validate_metrics(metrics, minimum_recall=1.0, minimum_mrr=0.5)
+        assert validated["passed"] is True
 
 
 def test_split_text_preserves_overlap():
