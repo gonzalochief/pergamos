@@ -81,6 +81,132 @@ The server does not change the library or download files. Format URLs are return
 
 Calibre's Content Server search is metadata search. It does not search the full body text of EPUB, PDF, or other book files.
 
+## Bibliographic research use guide
+
+Pergamos can support a research project as a local, citation-aware literature discovery and reading workspace. It does not replace a systematic review protocol, library database, or citation manager, and it does not verify whether a source is authoritative or whether a claim is correct.
+
+### 1. Define the research scope
+
+Start with the research question, inclusion criteria, keywords, date range, and expected source types. Ask Claude to keep this scope visible while working:
+
+```text
+Use Pergamos for a bibliographic research project.
+
+Research question:
+<your question>
+
+Include:
+- <topic, language, date range, or source type>
+
+Exclude:
+- <excluded topic or source type>
+
+Use the Calibre metadata tools for discovery and the RAG tools only after a book is selected and indexed.
+Keep an evidence table with: book title, author, year, relevant passage, source location, and confidence.
+Do not add findings that are not supported by retrieved text.
+```
+
+### 2. Discover and inventory sources
+
+Ask Claude to enumerate the relevant corpus before indexing:
+
+```text
+List all Calibre books relevant to <topic>.
+Use search_books and list_all_books, then remove duplicate editions and summarize candidate titles, authors, tags, and identifiers.
+Return a numbered source inventory that I can review.
+```
+
+For a large library, use `sync_library` or process `list_all_books` and `index_library` in pages. Review the inventory before indexing the full corpus.
+
+### 3. Select editions and index content
+
+For each selected book, identify the exact EPUB or PDF format and index it:
+
+```text
+For book <identifier>:
+1. Fetch the book details and available formats.
+2. Prefer EPUB, otherwise prefer PDF.
+3. Index the selected format with index_book_content.
+4. Confirm the chunk count and report the title, format, and identifier.
+```
+
+Use `list_indexed_books` to check coverage. Use `sync_library` for a full refresh and `sync_status` or `sync_resume` if synchronization is interrupted.
+
+### 4. Search by concept, not only by keyword
+
+Search the selected corpus with the research question or a set of analytical concepts:
+
+```text
+Search the indexed corpus for:
+- <concept 1>
+- <concept 2>
+- <concept 3>
+
+For each relevant passage, report:
+- book title
+- author or identifier
+- EPUB section or PDF page, when available
+- the exact retrieved text
+- how strongly it relates to the research question
+- any contradiction or qualification in the passage
+```
+
+Use `rag_search_library` for the first pass because it combines metadata discovery with semantic content retrieval. Use `search_book_content` when the relevant book IDs are already known.
+
+### 5. Build an evidence table
+
+Ask Claude to return findings in a structured format that can be pasted into a spreadsheet or note-taking tool:
+
+```text
+Create a Markdown evidence table from the retrieved passages.
+Columns:
+Theme | Claim supported | Source title | Author | Year | Book ID | EPUB section/PDF page | Retrieved passage | Confidence | Questions for follow-up
+
+Only include claims directly supported by the returned passages.
+Mark missing metadata or uncertain citations explicitly.
+```
+
+Keep source IDs and returned location metadata in the table. For PDF sources, confirm page numbers against the original file before publication. For EPUB sources, treat section titles as navigation context rather than guaranteed print pagination.
+
+### 6. Compare sources and identify gaps
+
+A useful synthesis prompt is:
+
+```text
+Compare the evidence across the indexed books.
+Identify:
+- points of agreement
+- contradictory interpretations
+- recurring assumptions
+- methodological differences
+- underrepresented perspectives
+- claims that need external verification
+
+Separate evidence supported by text from interpretations or suggestions generated from the evidence.
+```
+
+### 7. Maintain the research corpus
+
+After adding, replacing, or removing books:
+
+```text
+Run sync_status.
+If synchronization is complete, confirm the indexed coverage.
+If it is interrupted, run sync_resume.
+Refresh changed books and remove stale indexes as needed.
+```
+
+Use `force_refresh=true` when a source format or file contents may have changed. Avoid deleting an index until the evidence table or local notes have been backed up.
+
+### Research safeguards
+
+- Pergamos retrieves passages; it does not establish truth or completeness.
+- Bibliographic metadata can be incomplete or duplicated across editions.
+- Retrieve and inspect the original source before making a citation or quotation.
+- Use external scholarly databases for systematic discovery and verification.
+- Keep the exact source, edition, page or section, and publication details in your citation system.
+- Do not commit credentials, the vector index, or generated local evidence containing private research data.
+
 ## Example workflow
 
 This is the recommended pattern for doing RAG with a Calibre library:
